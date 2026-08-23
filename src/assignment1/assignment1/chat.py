@@ -155,11 +155,10 @@ class ChatNode(Node):
         return response
 
     def send_whisper(self, target_user, text):
-        """Send a direct service request to a specific user's whisper service."""
+        """Send a direct service request to a specific user's whisper service safely."""
         service_name = f'/whisper/{target_user}'
         client = self.create_client(Whisper, service_name, callback_group=self.cb_group)
         
-        # Verify if the target service is active on the network
         if not client.wait_for_service(timeout_sec=1.5):
             print(f"\n{BOLD}\033[91m[Error]: User '{target_user}' is offline or not found.{RESET}")
             sys.stdout.write("> ")
@@ -170,10 +169,11 @@ class ChatNode(Node):
         req.sender = self.username
         req.message = text
         
+        done_event = threading.Event()
         future = client.call_async(req)
-        rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
+        future.add_done_callback(lambda _: done_event.set())
         
-        if future.result() is not None:
+        if done_event.wait(timeout=2.0) and future.result() is not None:
             ts = datetime.now().strftime('%H:%M:%S')
             self.add_message(('dm_sent', target_user, text, ts))
         else:
